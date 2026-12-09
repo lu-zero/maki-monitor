@@ -210,31 +210,21 @@ local function read_tail(path, lines)
   if not lines or lines < 1 then
     return nil
   end
-  local size = file_size(path)
-  if not size or size == 0 then
-    return nil
-  end
-  -- Ask the host for the last window only; hosts without a windowed read
-  -- answer with the whole file, which still tails correctly.
-  local text = maki.fs.read(path, size > MAX_TAIL_BYTES and { offset = -MAX_TAIL_BYTES } or nil)
+  -- The host pages by line, so only the tail ever lands in Lua. No pattern
+  -- scan over the text: a giant line would backtrack for seconds and trip
+  -- the watchdog.
+  local text = maki.fs.read(path, { offset = -lines, limit = lines })
   if not text or text == "" then
     return nil
   end
-  if #text < size then
-    text = text:gsub("^[^\n]*\n", "")
+  if #text > MAX_TAIL_BYTES then
+    text = text:sub(-MAX_TAIL_BYTES)
+    local nl = text:find("\n", 1, true)
+    if nl then
+      text = text:sub(nl + 1)
+    end
   end
-  local all = {}
-  for line in text:gmatch("([^\n]*)\n") do
-    all[#all + 1] = line
-  end
-  if text:sub(-1) ~= "\n" then
-    all[#all + 1] = text:match("([^\n]+)$")
-  end
-  local out = {}
-  for i = math.max(1, #all - lines + 1), #all do
-    out[#out + 1] = all[i]
-  end
-  return table.concat(out, "\n")
+  return text
 end
 
 local function format_paths(dir)

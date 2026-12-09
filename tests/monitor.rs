@@ -483,6 +483,36 @@ fn monitor_peek_tails_logs_larger_than_the_tail_window() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn monitor_peek_bounds_a_huge_tail_line() {
+    let (reg, _host) = monitor_host();
+    let session = maki_storage::id::MakiId::generate();
+    let sid = session.to_string();
+
+    let started = exec_tool(
+        &reg,
+        "monitor",
+        json!({
+            "command": "head -c 400000 /dev/zero | tr '\\000' x",
+            "session": sid,
+            "tail": 5,
+        }),
+    )
+    .unwrap();
+    let id = monitor_id_of(&started);
+
+    let peek = poll_until("monitor_peek never reported the exit", || {
+        let peek = exec_tool(&reg, "monitor_peek", json!({ "id": id })).unwrap();
+        peek.contains("exited with code 0").then_some(peek)
+    });
+    assert!(
+        peek.len() < 400000,
+        "the tail must not carry a whole huge line, got {} bytes",
+        peek.len()
+    );
+}
+
 fn monitor_id_of(started: &str) -> u32 {
     started
         .split_whitespace()
